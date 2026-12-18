@@ -1,0 +1,4 @@
+interface:
+  display_name: "Netlify Forms"
+  short_description: "Correct Netlify form setup patterns"
+  default_prompt: "Use $netlify-forms to add or audit a Netlify form with the correct detection and submission setup."

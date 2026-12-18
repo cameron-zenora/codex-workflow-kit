@@ -31,7 +31,7 @@ Use this before implementation when frontend direction is unclear, subjective, o
 
 5. Feed back into the workflow
    - Capture the chosen direction.
-   - Use `grill-me` for unresolved tradeoffs.
+   - Use `grill-with-docs` for unresolved tradeoffs in a codebase, or `grill-me` for non-codebase work.
    - Use `write-prd` or update the PRD with the selected UX direction.
    - Delete or isolate throwaway prototype code before production work unless the team chooses to promote it.
 
@@ -40,4 +40,4 @@ Use this before implementation when frontend direction is unclear, subjective, o
 - State what decision the prototype helps make.
 - List variants and how to view them.
 - Include screenshots or browser verification when practical.
-- Recommend the next workflow step: usually `grill-me`, `write-prd`, or `break-prd-to-issues`.
+- Recommend the next workflow step: usually `grill-with-docs`, `write-prd`, or `break-prd-to-issues`.

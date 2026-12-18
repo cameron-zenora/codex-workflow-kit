@@ -153,6 +153,22 @@ function Resolve-Issue($Root, $IssuesDir, $Input) {
   throw "Could not find issue: $Input"
 }
 
+function Resolve-Doc($Root, $Input) {
+  if (-not $Input) { return $null }
+  if (Test-Path $Input) { return (Resolve-Path $Input).Path }
+  $rooted = Join-Path $Root $Input
+  if (Test-Path $rooted) { return (Resolve-Path $rooted).Path }
+  throw "Could not find document: $Input"
+}
+
+function Get-LatestPrd($Root) {
+  $prdDir = Join-Path (Join-Path $Root "docs") "prds"
+  if (-not (Test-Path $prdDir)) { return $null }
+  Get-ChildItem $prdDir -Filter "*.md" -ErrorAction SilentlyContinue |
+    Sort-Object Name |
+    Select-Object -Last 1
+}
+
 function Get-Blockers($Path) {
   $raw = Get-IssueField $Path "blocked_by"
   if (-not $raw -or $raw -eq "[]") { return @() }
@@ -175,6 +191,24 @@ function Test-ReviewPassed($Root, $Id) {
   return $blocking -eq "0"
 }
 
+function Set-IssueStatus($Path, $Status) {
+  $updated = $false
+  $lines = Get-Content -LiteralPath $Path | ForEach-Object {
+    if (-not $updated -and $_ -match '^status:\s*') {
+      $updated = $true
+      "status: $Status"
+    } else {
+      $_
+    }
+  }
+
+  if (-not $updated) {
+    throw "Could not update status in $Path"
+  }
+
+  Set-Content -LiteralPath $Path -Value $lines -Encoding utf8
+}
+
 function Test-IssueCompleteForBlocker($IssuesDir, $Id, [bool]$AllowReviewBlockers = $false) {
   $issue = Get-IssueById $IssuesDir $Id
   if (-not $issue) { return $false }
@@ -187,6 +221,14 @@ function Test-Unblocked($IssuesDir, $Path, [bool]$AllowReviewBlockers = $false) 
     if (-not (Test-IssueCompleteForBlocker $IssuesDir $blocker $AllowReviewBlockers)) { return $false }
   }
   return $true
+}
+
+function Get-IncompleteBlockers($IssuesDir, $Path, [bool]$AllowReviewBlockers = $false) {
+  foreach ($blocker in Get-Blockers $Path) {
+    if (-not (Test-IssueCompleteForBlocker $IssuesDir $blocker $AllowReviewBlockers)) {
+      $blocker
+    }
+  }
 }
 
 function Get-NextAfkIssue($IssuesDir, [bool]$AllowReviewBlockers = $false) {
@@ -205,6 +247,19 @@ function Get-NextReviewIssue($Root, $IssuesDir, [bool]$AllowReviewBlockers = $fa
     -not (Test-ReviewPassed $Root $id) -and
     (Test-Unblocked $IssuesDir $_.FullName $AllowReviewBlockers)
   } | Select-Object -First 1
+}
+
+function Sync-PassedReviews($Root, $IssuesDir) {
+  Get-ChildItem $IssuesDir -Filter "*.md" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object {
+    $id = Get-IssueField $_.FullName "id"
+    if (
+      (Get-IssueField $_.FullName "status") -eq "review" -and
+      (Get-IssueField $_.FullName "type") -eq "AFK" -and
+      (Test-ReviewPassed $Root $id)
+    ) {
+      Set-IssueStatus $_.FullName "done"
+    }
+  }
 }
 
 function ConvertTo-PowerShellLiteral($Value) {
@@ -279,7 +334,12 @@ function Invoke-CodexReview($Root, $IssuePath, $Sandbox) {
 
   Write-Host "Reviewing $rel -> $reviewRel" -ForegroundColor Cyan
   $prompt = "Use review-work. Review the current uncommitted changes against $rel in a fresh context. $shellGuidance Do not modify implementation files or issue files. You may only create or replace the review note at $reviewRel. Write the review note with YAML-style metadata at the top containing issue: $id, result: pass or needs-fix, and blocking_findings: the count of P0/P1/P2 findings. Use blocking_findings: 0 only when there are no P0/P1/P2 findings. Findings first, ordered by severity. Include tests run or not run. Do not paste the full diff."
-  return (Invoke-CodexExec -Root $Root -Arguments @("--ask-for-approval", "never", "exec", "-C", $Root, "--sandbox", $Sandbox, $prompt) -Label "reviewing $rel")
+  $returned = Invoke-CodexExec -Root $Root -Arguments @("--ask-for-approval", "never", "exec", "-C", $Root, "--sandbox", $Sandbox, $prompt) -Label "reviewing $rel"
+  if ($returned -and (Test-ReviewPassed $Root $id)) {
+    Set-IssueStatus $IssuePath "done"
+    Write-Host "Review passed for $id; marked issue done." -ForegroundColor Green
+  }
+  return $returned
 }
 
 function Invoke-CodexFixFindings($Root, $IssuePath, $Sandbox) {
@@ -306,23 +366,32 @@ aiwf.ps1 commands:
   aiwf.ps1 status
   aiwf.ps1 next
   aiwf.ps1 next --through-review
+  aiwf.ps1 grill [brief-or-notes.md]
+  aiwf.ps1 grill-with-docs [brief-or-notes.md]
+  aiwf.ps1 grill-me [brief-or-notes.md]
+  aiwf.ps1 prd [brief-or-grill-summary.md]
+  aiwf.ps1 issues [docs/prds/example.md]
+  aiwf.ps1 production-readiness [scope-or-notes.md]
+  aiwf.ps1 ready [scope-or-notes.md]
   aiwf.ps1 afk
+  aiwf.ps1 afk --implementation-only
   aiwf.ps1 afk --through-review
   aiwf.ps1 afk --review-between --through-review
   aiwf.ps1 afk --review-between --fix-findings --through-review
   aiwf.ps1 implement ISSUE-001
   aiwf.ps1 review ISSUE-001
-  aiwf.ps1 hitl ISSUE-003
+  aiwf.ps1 hitl ISSUE-003 [--force]
 
 Env:
   CODEX_FLOW_EXEC_TIMEOUT_SECONDS=5400 by default; set 0 to disable.
 "@
   }
   "init" {
-    New-Item -ItemType Directory -Path (Join-Path $root "docs\prds"), $issuesDir, (Join-Path $root "reviews"), (Join-Path $root "qa") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $root "docs\prds"), (Join-Path $root "docs\adr"), $issuesDir, (Join-Path $root "reviews"), (Join-Path $root "qa") -Force | Out-Null
     "Initialized Codex Flow folders in $root"
   }
   "status" {
+    Sync-PassedReviews $root $issuesDir
     "{0,-10} {1,-8} {2,-5} {3,-9} {4,-18} {5}" -f "ID","STATUS","TYPE","READY","BLOCKED_BY","TITLE"
     Get-ChildItem $issuesDir -Filter "*.md" | Sort-Object Name | ForEach-Object {
       $id = Get-IssueField $_.FullName "id"
@@ -335,16 +404,106 @@ Env:
     }
   }
   "next" {
+    Sync-PassedReviews $root $issuesDir
     $allowReviewBlockers = $Rest -contains "--through-review"
     $next = Get-NextAfkIssue $issuesDir $allowReviewBlockers
     if ($next) { $next.FullName } else { "NO_MORE_AFK_TASKS" }
   }
+  "grill" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use grill-with-docs on $rel. Do not implement app code. Read existing CONTEXT.md, CONTEXT-MAP.md, domain docs, ADRs, and relevant code before asking substantive questions. Interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. Maintain CONTEXT.md and ADRs as shared language or hard-to-reverse decisions settle. When aligned, summarize decisions, shared language changes, ADRs, non-goals, unresolved questions, and recommend the next step."
+    } else {
+      codex -C $root --sandbox $sandbox "Use grill-with-docs. Do not implement app code. Ask me for the idea, brief, or problem, then read existing CONTEXT.md, CONTEXT-MAP.md, domain docs, ADRs, and relevant code before asking substantive questions. Interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. Maintain CONTEXT.md and ADRs as shared language or hard-to-reverse decisions settle. When aligned, summarize decisions, shared language changes, ADRs, non-goals, unresolved questions, and recommend the next step."
+    }
+  }
+  "grill-with-docs" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use grill-with-docs on $rel. Do not implement app code. Read existing CONTEXT.md, CONTEXT-MAP.md, domain docs, ADRs, and relevant code before asking substantive questions. Interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. Maintain CONTEXT.md and ADRs as shared language or hard-to-reverse decisions settle. When aligned, summarize decisions, shared language changes, ADRs, non-goals, unresolved questions, and recommend the next step."
+    } else {
+      codex -C $root --sandbox $sandbox "Use grill-with-docs. Do not implement app code. Ask me for the idea, brief, or problem, then read existing CONTEXT.md, CONTEXT-MAP.md, domain docs, ADRs, and relevant code before asking substantive questions. Interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. Maintain CONTEXT.md and ADRs as shared language or hard-to-reverse decisions settle. When aligned, summarize decisions, shared language changes, ADRs, non-goals, unresolved questions, and recommend the next step."
+    }
+  }
+  "grill-me" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use grill-me on $rel. Interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. When aligned, summarize decisions, non-goals, unresolved questions, and recommend the next step."
+    } else {
+      codex -C $root --sandbox $sandbox "Use grill-me. Ask me for the idea, brief, or problem, then interview me one question at a time until we reach shared understanding. For each question, give your recommended answer. When aligned, summarize decisions, non-goals, unresolved questions, and recommend the next step."
+    }
+  }
+  "prd" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use write-prd on $rel. If important decisions are missing, ask concise questions with recommended defaults. Save the PRD under docs/prds/YYYY-MM-DD-short-feature-name.md."
+    } else {
+      codex -C $root --sandbox $sandbox "Use write-prd. Ask me for the grill-with-docs or grill-me summary, brief, or transcript if it is not already available. Save the PRD under docs/prds/YYYY-MM-DD-short-feature-name.md."
+    }
+  }
+  "issues" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    $prd = if ($source) { Resolve-Doc $root $source } else { $latest = Get-LatestPrd $root; if ($latest) { $latest.FullName } else { $null } }
+    if (-not $prd) { throw "No PRD supplied and none found in docs/prds" }
+    $rel = Resolve-Path -Relative $prd
+    codex -C $root --sandbox $sandbox "Use break-prd-to-issues on $rel. Create local vertical-slice issue files in issues/. Prefer traceable bullets over horizontal phases. Mark each issue AFK or HITL. Include blockers, acceptance criteria, affected modules, and test plan. Show the dependency order before finishing."
+  }
+  "plan" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    $prd = if ($source) { Resolve-Doc $root $source } else { $latest = Get-LatestPrd $root; if ($latest) { $latest.FullName } else { $null } }
+    if (-not $prd) { throw "No PRD supplied and none found in docs/prds" }
+    $rel = Resolve-Path -Relative $prd
+    codex -C $root --sandbox $sandbox "Use break-prd-to-issues on $rel. Create local vertical-slice issue files in issues/. Prefer traceable bullets over horizontal phases. Mark each issue AFK or HITL. Include blockers, acceptance criteria, affected modules, and test plan. Show the dependency order before finishing."
+  }
+  "production-readiness" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use production-readiness-review with $rel as release scope. $shellGuidance Run a final advisory release-level production readiness review for this repo. Inspect workflow artifacts, current git state, checks, deployment/config surfaces, security-relevant paths, and UI behavior when practical before asking questions. Save exactly one PRD-style report under docs/prds/YYYY-MM-DD-production-readiness-review.md. Do not create follow-up issue files directly; include a remediation backlog in the report for break-prd-to-issues."
+    } else {
+      codex -C $root --sandbox $sandbox "Use production-readiness-review. $shellGuidance Run a final advisory release-level production readiness review for this repo. Inspect workflow artifacts, current git state, checks, deployment/config surfaces, security-relevant paths, and UI behavior when practical before asking questions. Save exactly one PRD-style report under docs/prds/YYYY-MM-DD-production-readiness-review.md. Do not create follow-up issue files directly; include a remediation backlog in the report for break-prd-to-issues."
+    }
+  }
+  "ready" {
+    $source = if ($Rest.Count -gt 0) { $Rest[0] } else { "" }
+    if ($source) {
+      $doc = Resolve-Doc $root $source
+      $rel = Resolve-Path -Relative $doc
+      codex -C $root --sandbox $sandbox "Use production-readiness-review with $rel as release scope. $shellGuidance Run a final advisory release-level production readiness review for this repo. Inspect workflow artifacts, current git state, checks, deployment/config surfaces, security-relevant paths, and UI behavior when practical before asking questions. Save exactly one PRD-style report under docs/prds/YYYY-MM-DD-production-readiness-review.md. Do not create follow-up issue files directly; include a remediation backlog in the report for break-prd-to-issues."
+    } else {
+      codex -C $root --sandbox $sandbox "Use production-readiness-review. $shellGuidance Run a final advisory release-level production readiness review for this repo. Inspect workflow artifacts, current git state, checks, deployment/config surfaces, security-relevant paths, and UI behavior when practical before asking questions. Save exactly one PRD-style report under docs/prds/YYYY-MM-DD-production-readiness-review.md. Do not create follow-up issue files directly; include a remediation backlog in the report for break-prd-to-issues."
+    }
+  }
   "afk" {
+    Sync-PassedReviews $root $issuesDir
     $completed = 0
+    $afkModeFlags = @("--through-review", "--review-between", "--fix-findings", "--implementation-only")
+    $hasAfkModeFlag = @($Rest | Where-Object { $afkModeFlags -contains $_ }).Count -gt 0
+    $implementationOnly = $Rest -contains "--implementation-only"
     $allowReviewBlockers = $Rest -contains "--through-review"
     $reviewBetween = $Rest -contains "--review-between"
     $fixFindings = $Rest -contains "--fix-findings"
+    if (-not $hasAfkModeFlag) {
+      $allowReviewBlockers = $true
+      $reviewBetween = $true
+      $fixFindings = $true
+    } elseif ($implementationOnly) {
+      $reviewBetween = $false
+      $fixFindings = $false
+    }
     Write-Host "Using Codex sandbox: $sandbox" -ForegroundColor Yellow
+    if ($implementationOnly) {
+      Write-Host "Running implementation-only AFK loop." -ForegroundColor Yellow
+    }
     if ($allowReviewBlockers) {
       Write-Host "Treating review blockers with passing review notes as complete for AFK implementation chaining." -ForegroundColor Yellow
     }
@@ -387,7 +546,7 @@ Env:
 
       $rel = Resolve-Path -Relative $next.FullName
       Write-Host "AFK selecting $rel" -ForegroundColor Cyan
-      $prompt = "Use run-afk-loop. Implement exactly this selected unblocked AFK issue: $rel. Within this issue, use implement-issue-tdd. $shellGuidance Read the linked PRD, blockers, acceptance criteria, affected modules, and test plan. Use TDD where practical. Run the issue test plan and relevant checks. Update the issue status and notes when complete. Do not implement review, done, blocked, or HITL issues. Do not ask for confirmation between AFK issues. Stop this invocation after this issue so aiwf afk can refresh the board."
+      $prompt = "Use run-afk-loop. Implement exactly this selected unblocked AFK issue: $rel. Within this issue, use implement-issue-tdd. $shellGuidance Read the linked PRD, blockers, acceptance criteria, affected modules, and test plan. Use TDD where practical. Run the issue test plan and relevant checks. Keep the issue status in review, not done, when implementation is complete. Do not implement review, done, blocked, or HITL issues. Do not ask for confirmation between AFK issues. Stop this invocation after this issue so aiwf afk can refresh the board."
       $implementationReturned = Invoke-CodexExec -Root $root -Arguments @("--ask-for-approval", "never", "exec", "-C", $root, "--sandbox", $sandbox, $prompt) -Label "working on $rel"
 
       $statusAfter = Get-IssueField $next.FullName "status"
@@ -429,8 +588,22 @@ Env:
     }
   }
   "hitl" {
-    $issue = Resolve-Issue $root $issuesDir $Rest[0]
+    Sync-PassedReviews $root $issuesDir
+    $force = $Rest -contains "--force"
+    $issueInput = $Rest | Where-Object { $_ -ne "--force" } | Select-Object -First 1
+    $issue = Resolve-Issue $root $issuesDir $issueInput
     $rel = Resolve-Path -Relative $issue
+    if ((Get-IssueField $issue "type") -ne "HITL") {
+      throw "$rel is not a HITL issue."
+    }
+    if ((Get-IssueField $issue "status") -eq "done") {
+      "$rel is already done."
+      break
+    }
+    $missing = @(Get-IncompleteBlockers $issuesDir $issue)
+    if ($missing.Count -gt 0 -and -not $force) {
+      throw "$rel is blocked by unfinished issue(s): $($missing -join ', '). Finish the blockers first, or rerun with --force if you intentionally want to resolve this HITL early."
+    }
     codex -C $root --sandbox $sandbox "Resolve this HITL issue: $rel. $shellGuidance Ask decisions one at a time with recommended defaults. Do not edit app code. Once I approve, update the issue decision table and set status to done."
   }
   default { throw "Unknown command: $Command" }

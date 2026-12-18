@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tired User UI Pass"
+  short_description: "Create clear UI-pass PRDs for tired users"
+  default_prompt: "Use $tired-user-ui-pass to create a PRD for making this interface clearer for tired users."

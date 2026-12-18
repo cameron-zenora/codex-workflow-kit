@@ -14,11 +14,29 @@ Prioritize findings over summaries. A good review protects the codebase, tests t
 - Relevant coding standards or architecture rules.
 - Test results if available.
 
+## Project Adapters
+
+Before reviewing, look for project-specific review guidance. These files turn the generic review method into local engineering judgment:
+
+- `.agents/skills/code-review/SKILL.md`
+- `.codex/skills/code-review/SKILL.md`
+- `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, or nearby README files.
+- Framework or language config that implies required checks, such as CI workflows, Makefiles, package manifests, lint config, test config, or build scripts.
+
+Use project adapters for:
+
+- Exact build, lint, typecheck, test, migration, or release commands.
+- Hard stops such as protected generated files, target membership, version sync, secret handling, deployment safety, or permission boundaries.
+- Framework-specific bug patterns such as threading, async behavior, data integrity, ownership/lifecycle issues, caching, file I/O, and security-sensitive flows.
+
+If a project adapter conflicts with the issue or code, call out the conflict as an open question or finding before accepting the change.
+
 ## Workflow
 
 1. Establish scope
    - Read the issue and acceptance criteria.
    - Read the PRD only for destination context, not as a stale source of truth.
+   - Read any project review adapter or local agent guidance.
    - Inspect the diff or commits.
 
 2. Review behavior
@@ -38,6 +56,7 @@ Prioritize findings over summaries. A good review protects the codebase, tests t
 
 5. Run feedback loops when needed
    - Use focused tests first.
+   - Prefer commands named by the project adapter when present.
    - Run broader checks when the change touches shared behavior.
    - For frontend changes, use the browser and screenshots when practical.
 

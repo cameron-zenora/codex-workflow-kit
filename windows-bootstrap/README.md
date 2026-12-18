@@ -19,7 +19,7 @@ This folder takes a fresh Windows 11 PC from OOBE to a working AI development ma
 - PowerToys
 - Google Chrome
 - Meteor
-- The local Codex workflow skills: `grill-me`, `write-prd`, `break-prd-to-issues`, `implement-issue-tdd`, `review-work`, `qa-to-issues`, `improve-architecture`, `run-afk-loop`, `run-parallel-agents`, and `frontend-prototype`
+- The local Codex workflow skills: `grill-with-docs`, `grill-me`, `write-prd`, `break-prd-to-issues`, `implement-issue-tdd`, `review-work`, `qa-to-issues`, `production-readiness-review`, `improve-architecture`, `run-afk-loop`, `run-parallel-agents`, `frontend-prototype`, `tired-user-ui-pass`, `netlify-forms`, and `netlify-astro-deploy`
 - Optional Visual Studio Build Tools for native Node packages
 - Optional WSL Ubuntu
 
@@ -91,7 +91,7 @@ code ..\docs\HOW_TO_USE.md
 Use the Codex GUI for the real work:
 
 ```text
-grill-me
+grill-with-docs
 -> write-prd
 -> break-prd-to-issues
 -> implement issue
@@ -99,6 +99,7 @@ grill-me
 -> implement review fixes
 -> review again
 -> QA
+-> production-readiness-review
 -> done
 ```
 
@@ -108,6 +109,7 @@ Use the terminal helpers for quick state:
 aiwf status
 aiwf next
 aiwf init
+aiwf ready
 ```
 
 The GUI is the cockpit. The shell is the dashboard and escape hatch.

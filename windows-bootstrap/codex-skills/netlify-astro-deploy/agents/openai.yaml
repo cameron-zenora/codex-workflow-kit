@@ -1,0 +1,4 @@
+interface:
+  display_name: "Netlify Astro Deploy"
+  short_description: "1Password-backed Astro deploy pipeline"
+  default_prompt: "Use $netlify-astro-deploy to run the 1Password-backed Netlify deployment pipeline for an Astro project."

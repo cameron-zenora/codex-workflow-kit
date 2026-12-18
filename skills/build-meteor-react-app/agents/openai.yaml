@@ -1,0 +1,4 @@
+interface:
+  display_name: "Build Meteor React App"
+  short_description: "Build or audit Meteor React apps"
+  default_prompt: "Use $build-meteor-react-app to build or audit a Meteor React app with the default stack."

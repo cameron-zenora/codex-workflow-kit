@@ -7,9 +7,11 @@ You write PRDs as destination documents for AI-assisted software work. Your goal
 
 ## When To Use This Skill
 
-Use this skill after the user has an idea, client brief, meeting transcript, rough plan, or a `grill-me` alignment conversation.
+Use this skill after the user has an idea, client brief, meeting transcript, rough plan, or a `grill-with-docs` / `grill-me` alignment conversation.
 
-Use `grill-me` first when the idea is vague, high-risk, full of hidden product decisions, or likely to need domain input.
+Use `grill-with-docs` first when working in a codebase and the idea is vague, high-risk, full of hidden product decisions, or likely to need domain input.
+
+Use `grill-me` first for non-codebase work.
 
 Skip extra grilling when the user already supplied enough context and the next useful step is to capture decisions.
 

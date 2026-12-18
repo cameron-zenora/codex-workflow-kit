@@ -63,8 +63,9 @@ open docs/HOW_TO_USE.md
 Daily rhythm:
 
 ```text
-Use Codex GUI for grill-me, PRD, issues, implementation, review, and QA.
+Use Codex GUI for grill-with-docs, PRD, issues, implementation, review, QA, and production readiness.
 Use aiwf status / aiwf next in Terminal for quick board state.
+Use aiwf ready for the final advisory release check before push or deploy.
 ```
 
 ## Clone A Project
